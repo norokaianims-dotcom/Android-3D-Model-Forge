@@ -1,6 +1,8 @@
 name: Generate 3D Environment
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       prompt:
@@ -36,6 +38,8 @@ jobs:
       BLENDER_SERIES: "4.2"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Restore cached Blender
         id: cache
@@ -71,11 +75,11 @@ jobs:
 
       - name: Generate environment
         env:
-          PROMPT: ${{ inputs.prompt }}
-          SEED: ${{ inputs.seed }}
-          MAX_OBJECTS: ${{ inputs.max_objects }}
-          MAX_POLYGONS: ${{ inputs.max_polygons }}
-          RESOLUTION: ${{ inputs.resolution }}
+          PROMPT: ${{ inputs.prompt || (github.event_name == 'pull_request' && 'A small empty city at blue hour') || 'A small empty city at blue hour' }}
+          SEED: ${{ inputs.seed || '42' }}
+          MAX_OBJECTS: ${{ inputs.max_objects || (github.event_name == 'pull_request' && '250') || '7000' }}
+          MAX_POLYGONS: ${{ inputs.max_polygons || (github.event_name == 'pull_request' && '12000') || '90000' }}
+          RESOLUTION: ${{ inputs.resolution || (github.event_name == 'pull_request' && '480') || '960' }}
         run: |
           set -euo pipefail
           ~/blender/blender -b --factory-startup --python-exit-code 1 \
@@ -88,9 +92,32 @@ jobs:
         run: |
           set -euo pipefail
           glb=$(find out -maxdepth 1 -name '*.glb' -print -quit)
+          test -n "$glb"
           python3 scripts/glb_inspect.py "$glb"
           python3 scripts/validate_environment.py out | tee out/validation.json
           python3 -c "import json,sys; sys.exit(json.load(open('out/validation.json'))['overall']!='PASS')"
+
+      - name: Reopen BLEND and validate preview
+        run: |
+          set -euo pipefail
+          blend=$(find out -maxdepth 1 -name '*.blend' -print -quit)
+          preview=$(find out -maxdepth 1 -name '*-preview.png' -print -quit)
+          test -n "$blend"
+          test -n "$preview"
+          ~/blender/blender -b "$blend" --python-expr \
+            "import bpy,sys; meshes=[o for o in bpy.context.scene.objects if o.type == 'MESH']; sys.exit(0 if meshes else 'No mesh objects in generated BLEND')"
+          python3 - "$preview" <<'PY'
+          import struct, sys
+          path = sys.argv[1]
+          with open(path, "rb") as image:
+              header = image.read(24)
+          if header[:8] != b"\x89PNG\r\n\x1a\n":
+              raise SystemExit("Preview is not a PNG image")
+          width, height = struct.unpack(">II", header[16:24])
+          if width < 1 or height < 1:
+              raise SystemExit("Preview dimensions are invalid")
+          print(f"Preview PNG valid: {width}x{height}")
+          PY
 
       - name: Run summary
         if: always()
@@ -118,7 +145,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload downloadable environment
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: environment-${{ github.run_number }}

@@ -37,6 +37,8 @@ class TestEnvironmentValidation(unittest.TestCase):
                                  return_value=(binary, b"")):
                 result = validate_environment.validate_bundle(out)
             self.assertEqual(result["overall"], "PASS")
+            self.assertTrue(result["gltf"]["external_images"])
+            self.assertTrue(result["gltf"]["external_buffers"])
 
     def test_missing_external_texture_is_reported(self):
         with tempfile.TemporaryDirectory() as out:

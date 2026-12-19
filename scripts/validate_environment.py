@@ -16,16 +16,23 @@ def validate_gltf_resources(gltf_path):
         gltf = json.load(handle)
     root = os.path.dirname(os.path.abspath(gltf_path))
     missing = []
-    for resource in list(gltf.get("buffers", [])) + list(gltf.get("images", [])):
+    resources = list(gltf.get("buffers", [])) + list(gltf.get("images", []))
+    for resource in resources:
         uri = resource.get("uri")
         if not uri or uri.startswith("data:"):
             continue
         if os.path.basename(uri) != uri or not os.path.isfile(os.path.join(root, uri)):
             missing.append(uri)
+    external_images = [image["uri"] for image in gltf.get("images", [])
+                       if image.get("uri") and not image["uri"].startswith("data:")]
+    external_buffers = [buffer["uri"] for buffer in gltf.get("buffers", [])
+                        if buffer.get("uri") and not buffer["uri"].startswith("data:")]
     return {
         "materials": len(gltf.get("materials", [])),
         "images": len(gltf.get("images", [])),
         "textures": len(gltf.get("textures", [])),
+        "external_images": external_images,
+        "external_buffers": external_buffers,
         "missing_resources": missing,
     }
 
@@ -64,6 +71,12 @@ def validate_bundle(out_dir):
            f"{gltf_resources['textures']} textures")
     _check(items, "gltf_resources_resolve", not gltf_resources["missing_resources"],
            f"missing {gltf_resources['missing_resources']}")
+    _check(items, "gltf_companion_textures_present",
+           len(gltf_resources["external_images"]) >= 3,
+           f"{len(gltf_resources['external_images'])} external texture images")
+    _check(items, "gltf_companion_buffer_present",
+           bool(gltf_resources["external_buffers"]),
+           f"{len(gltf_resources['external_buffers'])} external buffers")
     missing_files = [filename for filename in report["files"]
                      if not os.path.isfile(os.path.join(out_dir, filename))]
     _check(items, "all_deliverables_present",
