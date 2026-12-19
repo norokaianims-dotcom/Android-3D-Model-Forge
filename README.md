@@ -128,6 +128,23 @@ building a proper model, not a finished, rigged character. `scripts/lizard_refin
 **Artifacts are deleted after 30 days.** For a permanent link, run with **publish** ticked: the files go to the
 `model-latest` Release (stable URLs like the ones above) and the previews here update automatically.
 
+## Generate a complete environment from your Android phone
+
+The separate **Generate 3D Environment** workflow builds empty cities, architecture, buildings and landscapes
+from a detailed text prompt. It uses a deterministic, extensible prompt-to-scene-spec interface, so generation
+works without an API key; a future language-model adapter can supply the same versioned scene specification.
+
+1. Open **Actions → Generate 3D Environment → Run workflow** in your browser.
+2. Enter a scene prompt, then set the seed, authored-element budget, triangle budget and preview resolution.
+3. Tap **Run workflow** and wait for Blender to finish on GitHub Actions.
+4. Open the run and download `environment-<run number>` under **Artifacts**.
+5. In the downloaded ZIP, open the `.glb` with an Android 3D viewer. The `.gltf` needs its neighbouring `.bin`
+   and PNG textures; keep those files together. The `.blend` is the editable Blender scene.
+
+The bundle includes a rendered preview and validation report. Artifacts expire after 30 days. Procedural PBR
+base-color textures are embedded in GLB and supplied alongside glTF. Volumetric fog and the full lighting setup
+are preserved in BLEND and the preview; standard glTF does not define portable volumetric fog.
+
 ## T-pose policy
 
 Every humanoid this project generates is in a **neutral, symmetrical T-pose**: upright, facing forward, arms straight
@@ -153,8 +170,12 @@ Run workflow (phone) ──► GitHub Actions (ubuntu-24.04, no GPU)
 
 ```
 .github/workflows/generate-model.yml   Main workflow (generate, validate, upload, publish)
+.github/workflows/generate-environment.yml  Prompt-driven environment generation on Blender in Actions
 .github/workflows/validate-model.yml   Fast checks without Blender (+ optional check of the released GLB)
 scripts/generate_model.py              Procedural character + rig (Blender)
+scripts/environment_prompt.py          Extensible prompt-to-scene-spec interpreter interface
+scripts/generate_environment.py        Procedural city, architecture, building and landscape generator
+scripts/validate_environment.py        GLB/glTF texture, resource and geometry-budget checks
 scripts/export_model.py                GLB/BLEND export, preview rendering (Blender)
 scripts/validate_model.py              Validation of the exported GLB (Blender)
 scripts/glb_inspect.py                 GLB parser, no dependencies
@@ -215,6 +236,9 @@ Details: [modeling guidelines](skills/android-3d-model-forge/references/modeling
   distance-based weights, which bend more smoothly but are not hand-painted production weights.
 - No image-to-3D / AI reconstruction yet. It will be an optional integration and won't be claimed until tested.
 - No animations are exported yet.
+- Environment prompts currently use deterministic keyword interpretation; connect a language model by
+  registering an adapter that returns the versioned schema in `scripts/environment_prompt.py` or by supplying
+  that schema with `--spec-json`. This environment workflow does not modify character generators.
 
 ## License
 

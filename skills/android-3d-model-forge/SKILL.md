@@ -18,6 +18,10 @@ validation (container, geometry, materials, scale, grounding, symmetry, T-pose, 
 **What does not exist yet:** image-to-3D or AI reconstruction, creatures, props, clothing
 variants, smooth (blended) joint weights. Never claim these work until implemented and tested.
 
+Environment scenes are generated separately by `scripts/generate_environment.py`, using the
+versioned prompt interface in `scripts/environment_prompt.py`; see
+`references/environment-generation.md`. They do not pass through the humanoid T-pose validator.
+
 ## Repository map
 
 | Path | Role |
@@ -49,6 +53,14 @@ there. Shared-code changes build nothing unless the commit message contains `[bu
 3. Wait (~3–6 min first run, faster once Blender is cached). Open the run; the **Summary** shows the validation report.
 4. Scroll to **Artifacts** → tap `model-<number>` to download a ZIP containing `.glb`, `.blend`, previews and reports.
 5. On Android, open the `.glb` from the ZIP with any glTF viewer (e.g. a 3D viewer app or an online glTF viewer in the browser).
+
+### Environment workflow
+
+For a complete city, building, architectural scene or landscape, use **Actions → Generate 3D Environment →
+Run workflow** and enter a prompt. Set a reproducible seed and adjust the element and triangle budgets to
+trade scene detail for mobile-viewer performance. Download the run artifact on Android. GLB embeds the PBR
+base-color textures; keep the `.gltf`, `.bin` and PNG files together when using the separate glTF export.
+The BLEND file retains the complete lighting and optional world-volume fog.
 
 Artifacts expire after 30 days. Runs with **publish** (and every push to `main` that touches
 `scripts/`) upload to the permanent `model-latest` Release and commit previews to `docs/preview/`.
