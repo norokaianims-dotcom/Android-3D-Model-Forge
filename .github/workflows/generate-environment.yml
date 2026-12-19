@@ -1,0 +1,156 @@
+name: Generate 3D Environment
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Describe the environment (city, building, architecture or landscape)"
+        type: string
+        required: true
+      seed:
+        description: "Random seed for reproducible geometry"
+        type: string
+        default: "42"
+      max_objects:
+        description: "Authored scene-element budget (20–20,000)"
+        type: string
+        default: "7000"
+      max_polygons:
+        description: "Triangle budget (1,200–1,000,000)"
+        type: string
+        default: "90000"
+      resolution:
+        description: "Preview width in pixels (height is 16:9)"
+        type: string
+        default: "960"
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_SERIES: "4.2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Restore cached Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download pinned Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          base="https://download.blender.org/release/Blender${BLENDER_SERIES}"
+          file="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          curl -fsSL --retry 3 -o "/tmp/$file" "$base/$file"
+          if curl -fsSL --retry 3 -o /tmp/blender.sha256 "$base/blender-${BLENDER_VERSION}.sha256"; then
+            (cd /tmp && grep " $file\$" blender.sha256 | sha256sum -c -)
+          else
+            echo "::warning::Checksum file unavailable; skipping checksum verification"
+          fi
+          mkdir -p ~/blender
+          tar -xf "/tmp/$file" -C ~/blender --strip-components=1
+
+      - name: Install runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 \
+            libxkbcommon0 libsm6 libice6 libegl1 > /dev/null
+          ~/blender/blender --version | head -1
+
+      - name: Run unit tests
+        run: python3 -m unittest discover tests -v
+
+      - name: Generate environment
+        env:
+          PROMPT: ${{ inputs.prompt || (github.event_name == 'pull_request' && 'A small empty city at blue hour') || 'A small empty city at blue hour' }}
+          SEED: ${{ inputs.seed || '42' }}
+          MAX_OBJECTS: ${{ inputs.max_objects || (github.event_name == 'pull_request' && '250') || '7000' }}
+          MAX_POLYGONS: ${{ inputs.max_polygons || (github.event_name == 'pull_request' && '12000') || '90000' }}
+          RESOLUTION: ${{ inputs.resolution || (github.event_name == 'pull_request' && '480') || '960' }}
+        run: |
+          set -euo pipefail
+          ~/blender/blender -b --factory-startup --python-exit-code 1 \
+            --python scripts/generate_environment.py -- \
+            --prompt "$PROMPT" --seed "$SEED" --max-objects "$MAX_OBJECTS" \
+            --max-polygons "$MAX_POLYGONS" --resolution "$RESOLUTION" --out out \
+            2>&1 | tee generation.log
+
+      - name: Validate GLB and glTF exports
+        run: |
+          set -euo pipefail
+          glb=$(find out -maxdepth 1 -name '*.glb' -print -quit)
+          test -n "$glb"
+          python3 scripts/glb_inspect.py "$glb"
+          python3 scripts/validate_environment.py out | tee out/validation.json
+          python3 -c "import json,sys; sys.exit(json.load(open('out/validation.json'))['overall']!='PASS')"
+
+      - name: Reopen BLEND and validate preview
+        run: |
+          set -euo pipefail
+          blend=$(find out -maxdepth 1 -name '*.blend' -print -quit)
+          preview=$(find out -maxdepth 1 -name '*-preview.png' -print -quit)
+          test -n "$blend"
+          test -n "$preview"
+          ~/blender/blender -b "$blend" --python-expr \
+            "import bpy,sys; meshes=[o for o in bpy.context.scene.objects if o.type == 'MESH']; sys.exit(0 if meshes else 'No mesh objects in generated BLEND')"
+          python3 - "$preview" <<'PY'
+          import struct, sys
+          path = sys.argv[1]
+          with open(path, "rb") as image:
+              header = image.read(24)
+          if header[:8] != b"\x89PNG\r\n\x1a\n":
+              raise SystemExit("Preview is not a PNG image")
+          width, height = struct.unpack(">II", header[16:24])
+          if width < 1 or height < 1:
+              raise SystemExit("Preview dimensions are invalid")
+          print(f"Preview PNG valid: {width}x{height}")
+          PY
+
+      - name: Run summary
+        if: always()
+        env:
+          PROMPT: ${{ inputs.prompt }}
+        run: |
+          {
+            echo "## Procedural environment"
+            echo "**Prompt:** $PROMPT"
+            echo ""
+            echo "Download **environment-${{ github.run_number }}** below for GLB, glTF + textures, editable BLEND, preview and reports."
+            if [ -f out/environment.json ]; then
+              echo ""
+              echo '```json'
+              cat out/environment.json
+              echo '```'
+            fi
+            if [ -f out/validation.json ]; then
+              echo ""
+              echo "### Export validation"
+              echo '```json'
+              cat out/validation.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload downloadable environment
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-${{ github.run_number }}
+          path: |
+            out/
+            generation.log
+          retention-days: 30
+          if-no-files-found: error
