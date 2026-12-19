@@ -166,7 +166,7 @@ class SceneBuilder:
         batch["verts"].extend(verts)
         for face in faces:
             batch["faces"].append(tuple(base + i for i in face))
-            p = [verts[base + i] for i in face]
+            p = [verts[i] for i in face]
             nx = (p[1][1] - p[0][1]) * (p[2][2] - p[0][2]) - (p[1][2] - p[0][2]) * (p[2][1] - p[0][1])
             ny = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
             if abs(nx) >= abs(ny) and abs(nx) >= 1e-8:
